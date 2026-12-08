@@ -173,14 +173,42 @@ def test_fluxo_manutencao_e_limpeza():
 def test_reabastecimento_so_em_manutencao():
     maquina = MaquinaCafe()
 
-    # Tentar reabastecer fora da manutenção deve falhar
     with pytest.raises(Exception, match="Reabastecimento apenas em manutenção"):
         maquina.reabastecer("agua", 100)
 
-    # Entrando em manutenção
     maquina.estado.entrar_manutencao()
     maquina.estoque["agua"] = 1500
 
-    # Reabastecendo com sucesso (não pode passar de 2000)
-    maquina.reabastecer("agua", 1000)
+    # Reposição até o teto permitido (2000 ml)
+    maquina.reabastecer("agua", 500)
     assert maquina.estoque["agua"] == 2000
+
+    # RN09: tentar ultrapassar a capacidade máxima deve lançar erro
+    with pytest.raises(ValueError, match="acima da capacidade"):
+        maquina.reabastecer("agua", 1)
+
+
+def test_cancelar_pedido_devolve_credito_mas_nao_estoque():
+    maquina = MaquinaCafe()
+    maquina.inserir_credito(10.00)
+    maquina.estado.fazer_pedido("Café expresso", 1)
+
+    assert maquina.credito == 6.00
+    assert maquina.estoque["agua"] == 1960
+    assert maquina.contador_preparos == 1
+
+    resultado = maquina.estado.cancelar_pedido()
+    assert resultado == "Pedido cancelado"
+    assert maquina.credito == 10.00
+    assert maquina.estoque["agua"] == 1960
+    assert maquina.contador_preparos == 0
+    assert maquina.pedidos[1]["status"] == "CANCELADO"
+    assert type(maquina.estado).__name__ == "EstadoPronta"
+
+
+def test_devolver_troco_zera_credito():
+    maquina = MaquinaCafe()
+    maquina.inserir_credito(10.00)
+    troco = maquina.devolver_troco()
+    assert troco == 10.00
+    assert maquina.credito == 0.0
