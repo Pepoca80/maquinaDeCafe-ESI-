@@ -31,9 +31,9 @@ Back-end em Python (FastAPI) desenvolvido para a disciplina de **Engenharia de S
 python -m venv venv
 ```
 
-* Windows (PowerShell):
-```powershell
-.\venv\Scripts\Activate.ps1
+* Windows:
+```bash
+venv\Scripts\Activate
 ```
 
 * Linux/macOS:
