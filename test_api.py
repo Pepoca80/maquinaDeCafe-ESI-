@@ -138,3 +138,45 @@ def test_pedido_em_manutencao_e_limpeza_retorna_503():
     main.maquina.estado.sair_manutencao()
     resp_limpeza = client.post("/pedidos", json={"produtoId": 1, "acucar": 0})
     assert resp_limpeza.status_code == 503
+
+def _token_operador():
+    resp = client.post(
+        "/operador/login", json={"usuario": "operador", "senha": "operador123"})
+    assert resp.status_code == 200
+    return resp.json()["token"]
+
+
+def test_login_operador_credenciais_invalidas_retorna_401():
+    resp = client.post(
+        "/operador/login", json={"usuario": "operador", "senha": "errada"})
+    assert resp.status_code == 401
+    assert resp.json()["erro"] == "NAO_AUTORIZADO"
+
+
+def test_estoque_sem_token_ou_token_falso_retorna_401():
+    assert client.get("/operador/estoque").status_code == 401
+    resp = client.get(
+        "/operador/estoque", headers={"Authorization": "Bearer falso"})
+    assert resp.status_code == 401
+
+
+def test_estoque_com_token_retorna_reservatorios_cheios():
+    token = _token_operador()
+    resp = client.get(
+        "/operador/estoque", headers={"Authorization": f"Bearer {token}"})
+    assert resp.status_code == 200
+    itens = {r["item"]: r for r in resp.json()["reservatorios"]}
+    assert len(itens) == 6
+    assert itens["agua"]["atual"] == 2000
+    assert itens["agua"]["capacidade"] == 2000
+    assert all(r["nivelBaixo"] is False for r in itens.values())
+
+
+def test_estoque_sinaliza_nivel_baixo():
+    token = _token_operador()
+    main.maquina.estoque["copos"] = 9
+    resp = client.get(
+        "/operador/estoque", headers={"Authorization": f"Bearer {token}"})
+    itens = {r["item"]: r for r in resp.json()["reservatorios"]}
+    assert itens["copos"]["nivelBaixo"] is True
+    assert itens["leite"]["nivelBaixo"] is False

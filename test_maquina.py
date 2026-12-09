@@ -212,3 +212,12 @@ def test_devolver_troco_zera_credito():
     troco = maquina.devolver_troco()
     assert troco == 10.00
     assert maquina.credito == 0.0
+
+def test_niveis_estoque_limite_exato_nao_e_nivel_baixo():
+    """Valor-limite: exatamente no limite do alerta (abaixo de) não alerta."""
+    maquina = MaquinaCafe()
+    maquina.estoque["leite"] = 200
+    maquina.estoque["cafe"] = 99
+    niveis = {n["item"]: n for n in maquina.niveis_estoque()}
+    assert niveis["leite"]["nivelBaixo"] is False
+    assert niveis["cafe"]["nivelBaixo"] is True
