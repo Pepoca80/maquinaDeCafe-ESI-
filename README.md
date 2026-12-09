@@ -18,8 +18,8 @@ Back-end em Python (FastAPI) desenvolvido para a disciplina de **Engenharia de S
 ├── main.py            # Camada de API (endpoints FastAPI e exception handlers)
 ├── maquina.py         # Camada de domínio (MaquinaCafe, CARDAPIO, ErroMaquina e padrão State)
 ├── repositorio.py     # Camada de persistência (padrão Repository com SQLAlchemy/SQLite)
-├── test_maquina.py    # 18 testes unitários das regras de negócio e transições de estado
-├── test_api.py        # 7 testes de integração HTTP e validação de persistência
+├── test_maquina.py    # 19 testes unitários das regras de negócio e transições de estado
+├── test_api.py        # 11 testes de integração HTTP, autenticação e persistência
 └── maquina_cafe.db    # Banco SQLite gerado automaticamente na primeira execução
 ```
 
@@ -88,6 +88,35 @@ pylint maquina.py repositorio.py main.py
 | `GET` | `/pedidos/{pedido_id}` | Consulta dados e status atualizado do pedido (`EM_PREPARO`, `CONCLUIDO` ou `CANCELADO`) |
 | `POST` | `/pedidos/{pedido_id}/cancelar` | Cancela pedido em preparo, estorna o valor ao crédito e mantém os insumos consumidos |
 | `POST` | `/troco` | Devolve todo o crédito restante e zera o saldo da máquina |
+| `POST` | `/operador/login` | Autentica o operador (usuário e senha por variável de ambiente) e devolve um token Bearer |
+| `GET` | `/operador/estoque` | Níveis de cada reservatório e alertas de nível baixo (requer token do operador) |
+
+### Autenticação do operador (RN11)
+
+As rotas `/operador/*` exigem o cabeçalho `Authorization: Bearer <token>`. O token é obtido em `POST /operador/login` e fica guardado em memória: reiniciar a API invalida os tokens e exige novo login.
+
+O usuário e a senha são lidos de variáveis de ambiente. Se elas não forem definidas, valem os padrões abaixo, que servem **apenas para desenvolvimento**:
+
+| Variável | Padrão |
+| :--- | :--- |
+| `OPERADOR_USUARIO` | `operador` |
+| `OPERADOR_SENHA` | `operador123` |
+
+Para definir outros valores ao iniciar o servidor:
+
+```bash
+OPERADOR_USUARIO=meu_usuario OPERADOR_SENHA=minha_senha uvicorn main:app
+```
+
+Exemplo de uso:
+
+```bash
+curl -X POST http://127.0.0.1:8000/operador/login \
+  -H "Content-Type: application/json" \
+  -d '{"usuario":"operador","senha":"operador123"}'
+
+curl http://127.0.0.1:8000/operador/estoque -H "Authorization: Bearer <token>"
+```
 
 ### Cardápio (IDs)
 
@@ -102,6 +131,7 @@ pylint maquina.py repositorio.py main.py
 ### Mapeamento de Erros HTTP
 
 * **400 Bad Request:** valor de crédito não aceito, limite de crédito excedido ou açúcar fora do intervalo de 0 a 3.
+* **401 Unauthorized:** token do operador ausente ou inválido, ou usuário e senha incorretos no login.
 * **402 Payment Required:** crédito insuficiente para a bebida selecionada.
 * **404 Not Found:** bebida ou pedido inexistente.
 * **409 Conflict:** estoque insuficiente, máquina ocupada em preparo ou tentativa de cancelar pedido fora de preparo.
@@ -114,13 +144,13 @@ pylint maquina.py repositorio.py main.py
 * **Padrão Repository (`repositorio.py`):** a classe `MaquinaRepositorio` persiste e reconstrói estado, saldo, reservatórios e histórico de pedidos em SQLite (`estado_maquina` e `pedidos`), garantindo sobrevivência entre reinicializações da API.
 * **Controle de Tempo sem Bloqueio (RN04):** o término do preparo é calculado via timestamp (`previsao_termino`) e verificado sob demanda em `atualizar_status()`, evitando o uso de `time.sleep()` na thread do servidor.
 * **Exceção Customizada de Domínio (`ErroMaquina`):** separa violações de estado de exceções inesperadas do servidor, permitindo mapeamento explícito via exception handlers no FastAPI.
-* **Recorte de Escopo:** seguindo a orientação do enunciado de priorizar qualidade, testes e código limpo dentro do prazo, optou-se por não expor na camada HTTP as rotas administrativas autenticadas (`/operador/*`, RN11) e o relatório de vendas por período (RN12). As regras de domínio para manutenção, limpeza obrigatória a cada 30 preparos (RN07/RN08) e reabastecimento estrito (RN09) permanecem implementadas e cobertas por testes unitários em `maquina.py`.
+* **Recorte de Escopo:** a autenticação do operador (RN11) e a consulta de estoque com alertas de nível baixo já estão expostas na camada HTTP. Ainda **não** estão expostas por rota: manutenção, limpeza, reabastecimento, alteração de preço (RN10) e relatório de vendas (RN12). As regras de domínio de manutenção, limpeza obrigatória a cada 30 preparos (RN07/RN08) e reabastecimento estrito (RN09) já estão implementadas em `maquina.py` e cobertas por testes unitários.
 
 ## Métricas de Qualidade
 
-* **Testes Automatizados:** 25/25 aprovados (18 unitários em `test_maquina.py` e 7 de integração em `test_api.py`).
-* **Cobertura de Código (`pytest-cov`):** **94%** global (meta mínima: 75%) — `repositorio.py`: 100%, `main.py`: 99%, `maquina.py`: 89%.
-* **Análise Estática (`pylint`):** **9,87/10** (evolução a partir de 8,31/10 após refatoração, com zero erros, zero alertas e zero violações de convenção).
+* **Testes Automatizados:** 30/30 aprovados (19 unitários em `test_maquina.py` e 11 de integração em `test_api.py`).
+* **Cobertura de Código (`pytest-cov`):** **94%** global (meta mínima: 75%): `repositorio.py`: 100%, `main.py`: 99%, `maquina.py`: 89%.
+* **Análise Estática (`pylint`):** **9,88/10** nos módulos `maquina.py`, `repositorio.py` e `main.py`, sem erros, sem alertas e sem violações de convenção. Restam 4 avisos de refatoração (`too-many-instance-attributes` em `maquina.py` e `repositorio.py`, e `too-few-public-methods` em `repositorio.py`), registrados como code smells conhecidos.
 
 ## Integrantes
 
