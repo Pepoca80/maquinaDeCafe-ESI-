@@ -21,6 +21,10 @@ CARDAPIO = {
     },
 }
 
+NIVEL_BAIXO = {
+    "agua": 400, "cafe": 100, "leite": 200,
+    "chocolate": 80, "acucar": 60, "copos": 10,
+}
 
 class ErroMaquina(Exception):
     """Exceção base para violações de estado ou operação da máquina."""
@@ -83,6 +87,18 @@ class MaquinaCafe:
     def produto_disponivel(self, bebida):
         """Informa se a bebida pode ser preparada com o estoque atual (RN10)."""
         return self.tem_estoque_suficiente(bebida, 0)
+
+    def niveis_estoque(self):
+        """Lista cada reservatório com nível atual, capacidade e alerta de nível baixo."""
+        return [
+            {
+                "item": item,
+                "atual": atual,
+                "capacidade": self.capacidade_maxima[item],
+                "nivelBaixo": atual < NIVEL_BAIXO[item],
+            }
+            for item, atual in self.estoque.items()
+        ]
 
     def consultar_pedido(self, pedido_id):
         """Atualiza o status da máquina e retorna os dados do pedido."""

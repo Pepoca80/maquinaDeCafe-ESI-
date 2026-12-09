@@ -1,8 +1,10 @@
 """Camada de API REST (FastAPI) para controle da máquina de café."""
-
+import os
+import secrets
 from datetime import datetime
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 from maquina import CARDAPIO, ErroMaquina
 from repositorio import MaquinaRepositorio
@@ -18,6 +20,27 @@ class CreditoRequest(BaseModel):
 
     valor: float
 
+class LoginRequest(BaseModel):
+    """Payload de entrada para autenticação do operador."""
+
+    usuario: str
+    senha: str
+
+
+class NaoAutorizado(Exception):
+    """Token do operador ausente ou inválido (RN11)."""
+
+
+TOKENS_OPERADOR = set()
+bearer = HTTPBearer(auto_error=False)
+
+
+def exige_operador(
+    credenciais: HTTPAuthorizationCredentials | None = Depends(bearer),
+):
+    """Dependência que bloqueia rotas de operador sem token válido."""
+    if credenciais is None or credenciais.credentials not in TOKENS_OPERADOR:
+        raise NaoAutorizado("Token ausente ou inválido.")
 
 class PedidoRequest(BaseModel):
     """Payload de entrada para criação de pedido."""
@@ -34,6 +57,12 @@ MAPA_PRODUTOS = {
     5: "Chocolate quente",
 }
 
+@app.exception_handler(NaoAutorizado)
+async def nao_autorizado_handler(_request: Request, exc: NaoAutorizado):
+    """Converte falha de autenticação do operador em HTTP 401."""
+    return JSONResponse(
+        status_code=401, content={"erro": "NAO_AUTORIZADO", "mensagem": str(exc)}
+    )
 
 @app.exception_handler(ValueError)
 async def value_error_handler(_request: Request, exc: ValueError):
@@ -159,3 +188,22 @@ def pedir_troco():
     valor_devolvido = maquina.devolver_troco()
     repositorio.salvar(maquina)
     return {"valorDevolvido": valor_devolvido, "credito": maquina.credito}
+
+@app.post("/operador/login")
+def login_operador(req: LoginRequest):
+    """Autentica o operador (credenciais por variável de ambiente) e devolve o token."""
+    usuario = os.environ.get("OPERADOR_USUARIO", "operador")
+    senha = os.environ.get("OPERADOR_SENHA", "operador123")
+    usuario_ok = secrets.compare_digest(req.usuario.encode(), usuario.encode())
+    senha_ok = secrets.compare_digest(req.senha.encode(), senha.encode())
+    if not (usuario_ok and senha_ok):
+        raise NaoAutorizado("Usuário ou senha inválidos.")
+    token = secrets.token_urlsafe(32)
+    TOKENS_OPERADOR.add(token)
+    return {"token": token}
+
+
+@app.get("/operador/estoque", dependencies=[Depends(exige_operador)])
+def consultar_estoque():
+    """Retorna o nível de cada reservatório e os alertas de nível baixo."""
+    return {"reservatorios": maquina.niveis_estoque()}
