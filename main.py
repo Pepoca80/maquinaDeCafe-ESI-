@@ -27,6 +27,13 @@ class LoginRequest(BaseModel):
     senha: str
 
 
+class ReabastecerRequest(BaseModel):
+    """Payload de entrada para reposição de insumo pelo operador."""
+
+    item: str
+    quantidade: int
+
+
 class NaoAutorizado(Exception):
     """Token do operador ausente ou inválido (RN11)."""
 
@@ -57,6 +64,17 @@ MAPA_PRODUTOS = {
     5: "Chocolate quente",
 }
 
+# Pedidos recusados porque a máquina está bloqueada para o cliente (HTTP 503).
+# As demais mensagens com "manutenção" são operações do operador feitas no
+# estado errado (HTTP 409).
+MENSAGENS_INDISPONIVEL = {"Máquina em manutenção.", "Máquina aguardando limpeza."}
+
+
+def nome_estado():
+    """Nome do estado atual no formato da API (ex.: EstadoManutencao -> MANUTENCAO)."""
+    return type(maquina.estado).__name__.replace("Estado", "").upper()
+
+
 @app.exception_handler(NaoAutorizado)
 async def nao_autorizado_handler(_request: Request, exc: NaoAutorizado):
     """Converte falha de autenticação do operador em HTTP 401."""
@@ -83,13 +101,17 @@ async def value_error_handler(_request: Request, exc: ValueError):
 async def erro_maquina_handler(_request: Request, exc: ErroMaquina):
     """Converte conflitos e indisponibilidades de estado da máquina em HTTP."""
     msg = str(exc)
+    if msg in MENSAGENS_INDISPONIVEL:
+        return JSONResponse(
+            status_code=503, content={"erro": "MAQUINA_INDISPONIVEL", "mensagem": msg}
+        )
     if "preparando outra bebida" in msg or "não está em preparo" in msg:
         return JSONResponse(
             status_code=409, content={"erro": "MAQUINA_OCUPADA", "mensagem": msg}
         )
-    if "manutenção" in msg or "aguardando limpeza" in msg:
+    if "manutenção" in msg:
         return JSONResponse(
-            status_code=503, content={"erro": "MAQUINA_INDISPONIVEL", "mensagem": msg}
+            status_code=409, content={"erro": "ESTADO_INVALIDO", "mensagem": msg}
         )
     return JSONResponse(status_code=400, content={"erro": "ERRO_REQUISICAO", "mensagem": msg})
 
@@ -116,7 +138,7 @@ def consultar_status():
     maquina.estado.atualizar_status()
     repositorio.salvar(maquina)
     return {
-        "estado": type(maquina.estado).__name__.replace("Estado", "").upper(),
+        "estado": nome_estado(),
         "credito": maquina.credito,
     }
 
@@ -207,3 +229,40 @@ def login_operador(req: LoginRequest):
 def consultar_estoque():
     """Retorna o nível de cada reservatório e os alertas de nível baixo."""
     return {"reservatorios": maquina.niveis_estoque()}
+
+
+@app.post("/operador/manutencao/entrar", dependencies=[Depends(exige_operador)])
+def entrar_manutencao():
+    """Coloca a máquina em manutenção (RN08); recusa durante um preparo em andamento."""
+    maquina.estado.atualizar_status()
+    maquina.estado.entrar_manutencao()
+    repositorio.salvar(maquina)
+    return {"estado": nome_estado()}
+
+
+@app.post("/operador/manutencao/sair", dependencies=[Depends(exige_operador)])
+def sair_manutencao():
+    """Retira a máquina da manutenção; sem limpeza após 30 preparos, segue bloqueada (RN07)."""
+    maquina.estado.sair_manutencao()
+    repositorio.salvar(maquina)
+    return {"estado": nome_estado(), "contadorPreparos": maquina.contador_preparos}
+
+
+@app.post("/operador/limpeza", dependencies=[Depends(exige_operador)])
+def registrar_limpeza():
+    """Registra a limpeza e zera o contador de preparos (RN07); só em manutenção."""
+    maquina.estado.registrar_limpeza()
+    repositorio.salvar(maquina)
+    return {"estado": nome_estado(), "contadorPreparos": maquina.contador_preparos}
+
+
+@app.post("/operador/reabastecer", dependencies=[Depends(exige_operador)])
+def reabastecer(req: ReabastecerRequest):
+    """Repõe um insumo sem ultrapassar a capacidade máxima (RN09); só em manutenção."""
+    maquina.reabastecer(req.item, req.quantidade)
+    repositorio.salvar(maquina)
+    return {
+        "item": req.item,
+        "atual": maquina.estoque[req.item],
+        "capacidade": maquina.capacidade_maxima[req.item],
+    }

@@ -180,3 +180,105 @@ def test_estoque_sinaliza_nivel_baixo():
     itens = {r["item"]: r for r in resp.json()["reservatorios"]}
     assert itens["copos"]["nivelBaixo"] is True
     assert itens["leite"]["nivelBaixo"] is False
+
+
+def _auth():
+    return {"Authorization": f"Bearer {_token_operador()}"}
+
+
+def test_rotas_de_manutencao_sem_token_retornam_401():
+    for rota in ("/operador/manutencao/entrar", "/operador/manutencao/sair",
+                 "/operador/limpeza"):
+        assert client.post(rota).status_code == 401
+    resp = client.post(
+        "/operador/reabastecer", json={"item": "agua", "quantidade": 10})
+    assert resp.status_code == 401
+
+
+def test_ciclo_completo_manutencao_limpeza_e_reabastecimento():
+    auth = _auth()
+    main.maquina.contador_preparos = 30
+    main.maquina.estoque["agua"] = 1500
+
+    resp = client.post("/operador/manutencao/entrar", headers=auth)
+    assert resp.status_code == 200
+    assert resp.json() == {"estado": "MANUTENCAO"}
+
+    resp = client.post(
+        "/operador/reabastecer", headers=auth,
+        json={"item": "agua", "quantidade": 500})
+    assert resp.status_code == 200
+    assert resp.json() == {"item": "agua", "atual": 2000, "capacidade": 2000}
+
+    resp = client.post("/operador/limpeza", headers=auth)
+    assert resp.status_code == 200
+    assert resp.json()["contadorPreparos"] == 0
+
+    resp = client.post("/operador/manutencao/sair", headers=auth)
+    assert resp.status_code == 200
+    assert resp.json()["estado"] == "PRONTA"
+    assert client.get("/status").json()["estado"] == "PRONTA"
+
+
+def test_sair_sem_limpeza_apos_30_preparos_mantem_bloqueio():
+    auth = _auth()
+    main.maquina.contador_preparos = 30
+    client.post("/operador/manutencao/entrar", headers=auth)
+    resp = client.post("/operador/manutencao/sair", headers=auth)
+    assert resp.status_code == 200
+    assert resp.json()["estado"] == "AGUARDANDOLIMPEZA"
+
+
+def test_entrar_manutencao_durante_preparo_retorna_409():
+    auth = _auth()
+    client.post("/credito", json={"valor": 10.0})
+    with patch("time.time") as mock_time:
+        mock_time.return_value = 5000.0
+        client.post("/pedidos", json={"produtoId": 1, "acucar": 0})
+
+        resp = client.post("/operador/manutencao/entrar", headers=auth)
+        assert resp.status_code == 409
+        assert resp.json()["erro"] == "ESTADO_INVALIDO"
+
+        # Depois dos 5 s do expresso, o preparo termina e a entrada é aceita
+        mock_time.return_value = 5010.0
+        resp = client.post("/operador/manutencao/entrar", headers=auth)
+        assert resp.status_code == 200
+
+
+def test_operacoes_de_operador_fora_da_manutencao_retornam_409():
+    auth = _auth()
+    resp = client.post(
+        "/operador/reabastecer", headers=auth,
+        json={"item": "agua", "quantidade": 10})
+    assert resp.status_code == 409
+    assert client.post("/operador/limpeza", headers=auth).status_code == 409
+    assert client.post(
+        "/operador/manutencao/sair", headers=auth).status_code == 409
+
+    client.post("/operador/manutencao/entrar", headers=auth)
+    assert client.post(
+        "/operador/manutencao/entrar", headers=auth).status_code == 409
+
+
+def test_reabastecer_valida_item_quantidade_e_capacidade():
+    auth = _auth()
+    client.post("/operador/manutencao/entrar", headers=auth)
+
+    def repor(item, quantidade):
+        return client.post(
+            "/operador/reabastecer", headers=auth,
+            json={"item": item, "quantidade": quantidade}).status_code
+
+    assert repor("vodka", 10) == 404
+    assert repor("agua", 0) == 400
+    assert repor("agua", 1) == 400   # já está cheio (2000/2000)
+    assert main.maquina.estoque["agua"] == 2000
+
+
+def test_estado_de_manutencao_sobrevive_a_reinicializacao(banco_isolado):
+    client.post("/operador/manutencao/entrar", headers=_auth())
+    novo_repo = MaquinaRepositorio(f"sqlite:///{banco_isolado.as_posix()}")
+    recarregada = novo_repo.carregar()
+    novo_repo.fechar()
+    assert type(recarregada.estado).__name__ == "EstadoManutencao"

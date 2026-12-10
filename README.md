@@ -19,7 +19,7 @@ Back-end em Python (FastAPI) desenvolvido para a disciplina de **Engenharia de S
 ├── maquina.py         # Camada de domínio (MaquinaCafe, CARDAPIO, ErroMaquina e padrão State)
 ├── repositorio.py     # Camada de persistência (padrão Repository com SQLAlchemy/SQLite)
 ├── test_maquina.py    # 19 testes unitários das regras de negócio e transições de estado
-├── test_api.py        # 11 testes de integração HTTP, autenticação e persistência
+├── test_api.py        # 18 testes de integração HTTP, autenticação e persistência
 └── maquina_cafe.db    # Banco SQLite gerado automaticamente na primeira execução
 ```
 
@@ -90,6 +90,10 @@ pylint maquina.py repositorio.py main.py
 | `POST` | `/troco` | Devolve todo o crédito restante e zera o saldo da máquina |
 | `POST` | `/operador/login` | Autentica o operador (usuário e senha por variável de ambiente) e devolve um token Bearer |
 | `GET` | `/operador/estoque` | Níveis de cada reservatório e alertas de nível baixo (requer token do operador) |
+| `POST` | `/operador/manutencao/entrar` | Coloca a máquina em manutenção; recusado durante um preparo (requer token) |
+| `POST` | `/operador/manutencao/sair` | Sai da manutenção; sem limpeza após 30 preparos, volta a `AGUARDANDO_LIMPEZA` (requer token) |
+| `POST` | `/operador/limpeza` | Registra a limpeza e zera o contador de preparos; só em manutenção (requer token) |
+| `POST` | `/operador/reabastecer` | Repõe um insumo (`item`, `quantidade`) sem passar da capacidade; só em manutenção (requer token) |
 
 ### Autenticação do operador (RN11)
 
@@ -130,11 +134,11 @@ curl http://127.0.0.1:8000/operador/estoque -H "Authorization: Bearer <token>"
 
 ### Mapeamento de Erros HTTP
 
-* **400 Bad Request:** valor de crédito não aceito, limite de crédito excedido ou açúcar fora do intervalo de 0 a 3.
+* **400 Bad Request:** valor de crédito não aceito, limite de crédito excedido, açúcar fora do intervalo de 0 a 3, ou reabastecimento com quantidade menor ou igual a zero ou acima da capacidade.
 * **401 Unauthorized:** token do operador ausente ou inválido, ou usuário e senha incorretos no login.
 * **402 Payment Required:** crédito insuficiente para a bebida selecionada.
-* **404 Not Found:** bebida ou pedido inexistente.
-* **409 Conflict:** estoque insuficiente, máquina ocupada em preparo ou tentativa de cancelar pedido fora de preparo.
+* **404 Not Found:** bebida, pedido ou item de estoque inexistente.
+* **409 Conflict:** estoque insuficiente, máquina ocupada em preparo, tentativa de cancelar pedido fora de preparo ou operação do operador no estado errado (entrar em manutenção durante um preparo; limpar, reabastecer ou sair fora da manutenção).
 * **503 Service Unavailable:** máquina em modo `MANUTENCAO` ou `AGUARDANDO_LIMPEZA`.
 
 ## Decisões Técnicas e Arquitetura
@@ -144,12 +148,12 @@ curl http://127.0.0.1:8000/operador/estoque -H "Authorization: Bearer <token>"
 * **Padrão Repository (`repositorio.py`):** a classe `MaquinaRepositorio` persiste e reconstrói estado, saldo, reservatórios e histórico de pedidos em SQLite (`estado_maquina` e `pedidos`), garantindo sobrevivência entre reinicializações da API.
 * **Controle de Tempo sem Bloqueio (RN04):** o término do preparo é calculado via timestamp (`previsao_termino`) e verificado sob demanda em `atualizar_status()`, evitando o uso de `time.sleep()` na thread do servidor.
 * **Exceção Customizada de Domínio (`ErroMaquina`):** separa violações de estado de exceções inesperadas do servidor, permitindo mapeamento explícito via exception handlers no FastAPI.
-* **Recorte de Escopo:** a autenticação do operador (RN11) e a consulta de estoque com alertas de nível baixo já estão expostas na camada HTTP. Ainda **não** estão expostas por rota: manutenção, limpeza, reabastecimento, alteração de preço (RN10) e relatório de vendas (RN12). As regras de domínio de manutenção, limpeza obrigatória a cada 30 preparos (RN07/RN08) e reabastecimento estrito (RN09) já estão implementadas em `maquina.py` e cobertas por testes unitários.
+* **Recorte de Escopo:** a autenticação do operador (RN11), a consulta de estoque com alertas de nível baixo, a manutenção, a limpeza obrigatória a cada 30 preparos (RN07/RN08) e o reabastecimento estrito (RN09) já estão expostos na camada HTTP. Ainda **não** estão expostos por rota: alteração de preço (RN10) e relatório de vendas (RN12).
 
 ## Métricas de Qualidade
 
-* **Testes Automatizados:** 30/30 aprovados (19 unitários em `test_maquina.py` e 11 de integração em `test_api.py`).
-* **Cobertura de Código (`pytest-cov`):** **94%** global (meta mínima: 75%): `repositorio.py`: 100%, `main.py`: 99%, `maquina.py`: 89%.
+* **Testes Automatizados:** 37/37 aprovados (19 unitários em `test_maquina.py` e 18 de integração em `test_api.py`).
+* **Cobertura de Código (`pytest-cov`):** **96%** global (meta mínima: 75%): `repositorio.py`: 100%, `main.py`: 99%, `maquina.py`: 93%.
 * **Análise Estática (`pylint`):** **9,88/10** nos módulos `maquina.py`, `repositorio.py` e `main.py`, sem erros, sem alertas e sem violações de convenção. Restam 4 avisos de refatoração (`too-many-instance-attributes` em `maquina.py` e `repositorio.py`, e `too-few-public-methods` em `repositorio.py`), registrados como code smells conhecidos.
 
 ## Integrantes
