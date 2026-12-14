@@ -91,7 +91,7 @@ pylint maquina.py repositorio.py main.py
 | `POST` | `/operador/login` | Autentica o operador (usuário e senha por variável de ambiente) e devolve um token Bearer |
 | `GET` | `/operador/estoque` | Níveis de cada reservatório e alertas de nível baixo (requer token do operador) |
 | `POST` | `/operador/manutencao/entrar` | Coloca a máquina em manutenção; recusado durante um preparo (requer token) |
-| `POST` | `/operador/manutencao/sair` | Sai da manutenção; sem limpeza após 30 preparos, volta a `AGUARDANDO_LIMPEZA` (requer token) |
+| `POST` | `/operador/manutencao/sair` | Sai da manutenção; sem limpeza após 30 preparos, volta a `AGUARDANDOLIMPEZA` (requer token) |
 | `POST` | `/operador/limpeza` | Registra a limpeza e zera o contador de preparos; só em manutenção (requer token) |
 | `POST` | `/operador/reabastecer` | Repõe um insumo (`item`, `quantidade`) sem passar da capacidade; só em manutenção (requer token) |
 
@@ -139,7 +139,7 @@ curl http://127.0.0.1:8000/operador/estoque -H "Authorization: Bearer <token>"
 * **402 Payment Required:** crédito insuficiente para a bebida selecionada.
 * **404 Not Found:** bebida, pedido ou item de estoque inexistente.
 * **409 Conflict:** estoque insuficiente, máquina ocupada em preparo, tentativa de cancelar pedido fora de preparo ou operação do operador no estado errado (entrar em manutenção durante um preparo; limpar, reabastecer ou sair fora da manutenção).
-* **503 Service Unavailable:** máquina em modo `MANUTENCAO` ou `AGUARDANDO_LIMPEZA`.
+* **503 Service Unavailable:** máquina em modo `MANUTENCAO` ou `AGUARDANDOLIMPEZA`.
 
 ## Decisões Técnicas e Arquitetura
 
