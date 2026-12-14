@@ -20,6 +20,7 @@ class CreditoRequest(BaseModel):
 
     valor: float
 
+
 class LoginRequest(BaseModel):
     """Payload de entrada para autenticação do operador."""
 
@@ -49,6 +50,7 @@ def exige_operador(
     if credenciais is None or credenciais.credentials not in TOKENS_OPERADOR:
         raise NaoAutorizado("Token ausente ou inválido.")
 
+
 class PedidoRequest(BaseModel):
     """Payload de entrada para criação de pedido."""
 
@@ -67,7 +69,8 @@ MAPA_PRODUTOS = {
 # Pedidos recusados porque a máquina está bloqueada para o cliente (HTTP 503).
 # As demais mensagens com "manutenção" são operações do operador feitas no
 # estado errado (HTTP 409).
-MENSAGENS_INDISPONIVEL = {"Máquina em manutenção.", "Máquina aguardando limpeza."}
+MENSAGENS_INDISPONIVEL = {
+    "Máquina em manutenção.", "Máquina aguardando limpeza."}
 
 
 def nome_estado():
@@ -81,6 +84,7 @@ async def nao_autorizado_handler(_request: Request, exc: NaoAutorizado):
     return JSONResponse(
         status_code=401, content={"erro": "NAO_AUTORIZADO", "mensagem": str(exc)}
     )
+
 
 @app.exception_handler(ValueError)
 async def value_error_handler(_request: Request, exc: ValueError):
@@ -210,6 +214,7 @@ def pedir_troco():
     valor_devolvido = maquina.devolver_troco()
     repositorio.salvar(maquina)
     return {"valorDevolvido": valor_devolvido, "credito": maquina.credito}
+
 
 @app.post("/operador/login")
 def login_operador(req: LoginRequest):
