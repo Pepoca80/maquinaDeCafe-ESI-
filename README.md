@@ -108,18 +108,34 @@ O usuário e a senha são lidos de variáveis de ambiente. Se elas não forem de
 
 Para definir outros valores ao iniciar o servidor:
 
-```bash
-OPERADOR_USUARIO=meu_usuario OPERADOR_SENHA=minha_senha uvicorn main:app
+* **Windows (CMD):**
+```cmd
+set OPERADOR_USUARIO=meu_usuario
+set OPERADOR_SENHA=minha_senha
+uvicorn main:app --reload
 ```
 
-Exemplo de uso:
-
+* **Linux/macOS:**
 ```bash
-curl -X POST http://127.0.0.1:8000/operador/login \
+OPERADOR_USUARIO=meu_usuario OPERADOR_SENHA=minha_senha uvicorn main:app --reload
+```
+
+Exemplo de uso via `curl` (ou diretamente pelo botão **Authorize** no Swagger UI em `/docs`):
+
+* **Windows (CMD):**
+```cmd
+curl -X POST [http://127.0.0.1:8000/operador/login](http://127.0.0.1:8000/operador/login) -H "Content-Type: application/json" -d "{\"usuario\":\"operador\",\"senha\":\"operador123\"}"
+
+curl [http://127.0.0.1:8000/operador/estoque](http://127.0.0.1:8000/operador/estoque) -H "Authorization: Bearer <token>"
+```
+
+* **Linux/macOS:**
+```bash
+curl -X POST [http://127.0.0.1:8000/operador/login](http://127.0.0.1:8000/operador/login) \
   -H "Content-Type: application/json" \
   -d '{"usuario":"operador","senha":"operador123"}'
 
-curl http://127.0.0.1:8000/operador/estoque -H "Authorization: Bearer <token>"
+curl [http://127.0.0.1:8000/operador/estoque](http://127.0.0.1:8000/operador/estoque) -H "Authorization: Bearer <token>"
 ```
 
 ### Cardápio (IDs)
