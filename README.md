@@ -154,12 +154,12 @@ curl http://127.0.0.1:8000/operador/estoque -H "Authorization: Bearer <token>"
 
 * **Testes Automatizados:** 37/37 aprovados (19 unitários em `test_maquina.py` e 18 de integração em `test_api.py`).
 * **Cobertura de Código (`pytest-cov`):** **96%** global (meta mínima: 75%): `repositorio.py`: 100%, `main.py`: 99%, `maquina.py`: 93%.
-* **Análise Estática (`pylint`):** **9,88/10** nos módulos `maquina.py`, `repositorio.py` e `main.py`, sem erros, sem alertas e sem violações de convenção. Restam 4 avisos de refatoração (`too-many-instance-attributes` em `maquina.py` e `repositorio.py`, e `too-few-public-methods` em `repositorio.py`), registrados como code smells conhecidos.
+* **Análise Estática (`pylint`):** **9,89/10** nos módulos `maquina.py`, `repositorio.py` e `main.py`, sem erros, sem alertas e sem violações de convenção. Restam 4 avisos de refatoração (`too-many-instance-attributes` em `maquina.py` e `repositorio.py`, e `too-few-public-methods` em `repositorio.py`), registrados como code smells conhecidos.
 
 ## Integrantes
 
 * Rafael de Sousa Muniz
-* Pedro Henrique Chaves Lopo 
+* Pedro Henrique Chaves Lopo
 * Artur Daichi Gonçalves Inazaki
 * Anna Luísa Henriques
 * Samuel Braz
