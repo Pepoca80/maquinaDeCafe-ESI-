@@ -2,6 +2,7 @@
 
 import time
 from abc import ABC, abstractmethod
+from datetime import date
 
 CARDAPIO = {
     "Café expresso": {
@@ -41,6 +42,7 @@ class MaquinaCafe:
         self.pedidos = {}
         self.pedido_atual_id = None
         self.proximo_pedido_id = 1
+        self.precos = {nome: dados["preco"] for nome, dados in CARDAPIO.items()}
         self.estoque = {
             "agua": 2000, "cafe": 500, "leite": 1000,
             "chocolate": 400, "acucar": 300, "copos": 50
@@ -62,6 +64,35 @@ class MaquinaCafe:
         if self.credito + valor > 50.00:
             raise ValueError("Crédito limite excedido.")
         self.credito += valor
+
+    def alterar_preco(self, bebida, preco):
+        """Altera o preço de uma bebida para um valor maior que zero (RN10)."""
+        if bebida not in self.precos:
+            raise ValueError("Bebida inexistente.")
+        if not 0 < preco < float("inf"):
+            raise ValueError("Preço deve ser maior que zero.")
+        if round(preco, 2) != preco:
+            raise ValueError("Preço deve ter no máximo duas casas decimais.")
+        self.precos[bebida] = preco
+
+    def relatorio_vendas(self, inicio=None, fim=None):
+        """Quantidade vendida e faturamento no período, sem cancelados (RN12)."""
+        if inicio and fim and inicio > fim:
+            raise ValueError("Período inválido: início posterior ao fim.")
+        vendas = {nome: {"quantidade": 0, "faturamento": 0.0} for nome in CARDAPIO}
+        for pedido in self.pedidos.values():
+            dia = date.fromtimestamp(pedido["criado_em"])
+            fora = (inicio and dia < inicio) or (fim and dia > fim)
+            if fora or pedido["status"] == "CANCELADO":
+                continue
+            venda = vendas[pedido["produto"]]
+            venda["quantidade"] += 1
+            venda["faturamento"] = round(venda["faturamento"] + pedido["preco"], 2)
+        return {
+            "quantidadeTotal": sum(v["quantidade"] for v in vendas.values()),
+            "faturamentoTotal": round(sum(v["faturamento"] for v in vendas.values()), 2),
+            "porBebida": [{"produto": nome, **venda} for nome, venda in vendas.items()],
+        }
 
     def devolver_troco(self):
         """Devolve todo o crédito disponível e zera o saldo (RN06)."""
@@ -173,7 +204,9 @@ class EstadoPronta(EstadoMaquina):
 
         receita = CARDAPIO[bebida]
 
-        if self.maquina.credito < receita["preco"]:
+        preco = self.maquina.precos[bebida]
+
+        if self.maquina.credito < preco:
             raise ValueError("Crédito insuficiente.")
 
         if not self.maquina.tem_estoque_suficiente(bebida, acucar):
@@ -185,17 +218,19 @@ class EstadoPronta(EstadoMaquina):
         self.maquina.estoque["chocolate"] -= receita["chocolate"]
         self.maquina.estoque["acucar"] -= acucar * 5
         self.maquina.estoque["copos"] -= 1
-        self.maquina.credito -= receita["preco"]
+        self.maquina.credito = round(self.maquina.credito - preco, 2)
         self.maquina.contador_preparos += 1
 
-        previsao = time.time() + receita["tempo"]
+        agora = time.time()
+        previsao = agora + receita["tempo"]
         pedido_id = self.maquina.proximo_pedido_id
         self.maquina.proximo_pedido_id += 1
         self.maquina.pedidos[pedido_id] = {
             "id": pedido_id,
             "produto": bebida,
             "acucar": acucar,
-            "preco": receita["preco"],
+            "preco": preco,
+            "criado_em": agora,
             "status": "EM_PREPARO",
             "previsao_termino": previsao,
         }
@@ -250,7 +285,7 @@ class EstadoPreparando(EstadoMaquina):
         if self.maquina.pedido_atual_id in self.maquina.pedidos:
             pedido = self.maquina.pedidos[self.maquina.pedido_atual_id]
             pedido["status"] = "CANCELADO"
-            self.maquina.credito += pedido["preco"]
+            self.maquina.credito = round(self.maquina.credito + pedido["preco"], 2)
             self.maquina.contador_preparos = max(
                 0, self.maquina.contador_preparos - 1)
             self.maquina.pedido_atual_id = None

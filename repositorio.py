@@ -50,6 +50,16 @@ class PedidoModel(Base):
     preco = Column(Float, nullable=False)
     status = Column(String, nullable=False)
     previsao_termino = Column(Float, nullable=True)
+    criado_em = Column(Float, nullable=False)
+
+
+class PrecoModel(Base):
+    """Modelo relacional que guarda o preço atual de cada bebida (RN10)."""
+
+    __tablename__ = "precos"
+
+    produto = Column(String, primary_key=True)
+    preco = Column(Float, nullable=False)
 
 
 class MaquinaRepositorio:
@@ -86,6 +96,9 @@ class MaquinaRepositorio:
             classe_estado = MAPA_ESTADOS.get(registro.estado, EstadoPronta)
             maquina.mudar_estado(classe_estado(maquina))
 
+            for registro_preco in session.query(PrecoModel).all():
+                maquina.precos[registro_preco.produto] = registro_preco.preco
+
             pedidos_db = session.query(
                 PedidoModel).order_by(PedidoModel.id).all()
             for pedido in pedidos_db:
@@ -96,6 +109,7 @@ class MaquinaRepositorio:
                     "preco": pedido.preco,
                     "status": pedido.status,
                     "previsao_termino": pedido.previsao_termino,
+                    "criado_em": pedido.criado_em,
                 }
             maquina.proximo_pedido_id = max(
                 maquina.pedidos.keys(), default=0) + 1
@@ -121,6 +135,9 @@ class MaquinaRepositorio:
             registro.acucar = maquina.estoque["acucar"]
             registro.copos = maquina.estoque["copos"]
 
+            for produto, preco in maquina.precos.items():
+                session.merge(PrecoModel(produto=produto, preco=preco))
+
             for pedido_id, dados in maquina.pedidos.items():
                 pedido_db = session.get(PedidoModel, pedido_id)
                 if not pedido_db:
@@ -131,6 +148,7 @@ class MaquinaRepositorio:
                         preco=dados["preco"],
                         status=dados["status"],
                         previsao_termino=dados["previsao_termino"],
+                        criado_em=dados["criado_em"],
                     )
                     session.add(pedido_db)
                 else:
