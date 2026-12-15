@@ -20,6 +20,7 @@ Back-end em Python (FastAPI) desenvolvido para a disciplina de **Engenharia de S
 ├── repositorio.py     # Camada de persistência (padrão Repository com SQLAlchemy/SQLite)
 ├── test_maquina.py    # 19 testes unitários das regras de negócio e transições de estado
 ├── test_api.py        # 18 testes de integração HTTP, autenticação e persistência
+├── test_operador.py   # 17 testes de alteração de preço e relatório de vendas
 └── maquina_cafe.db    # Banco SQLite gerado automaticamente na primeira execução
 ```
 
@@ -93,6 +94,8 @@ pylint maquina.py repositorio.py main.py
 | `POST` | `/operador/manutencao/entrar` | Coloca a máquina em manutenção; recusado durante um preparo (requer token) |
 | `POST` | `/operador/manutencao/sair` | Sai da manutenção; sem limpeza após 30 preparos, volta a `AGUARDANDOLIMPEZA` (requer token) |
 | `POST` | `/operador/limpeza` | Registra a limpeza e zera o contador de preparos; só em manutenção (requer token) |
+| `PUT` | `/operador/produtos/{produto_id}/preco` | Altera o preço de uma bebida (`preco` maior que zero, até duas casas decimais; requer token) |
+| `GET` | `/operador/relatorio` | Quantidade vendida e faturamento, total e por bebida, sem cancelados; filtros opcionais `inicio` e `fim` (AAAA-MM-DD, inclusivos; requer token) |
 | `POST` | `/operador/reabastecer` | Repõe um insumo (`item`, `quantidade`) sem passar da capacidade; só em manutenção (requer token) |
 
 ### Autenticação do operador (RN11)
@@ -108,34 +111,18 @@ O usuário e a senha são lidos de variáveis de ambiente. Se elas não forem de
 
 Para definir outros valores ao iniciar o servidor:
 
-* **Windows (CMD):**
-```cmd
-set OPERADOR_USUARIO=meu_usuario
-set OPERADOR_SENHA=minha_senha
-uvicorn main:app --reload
-```
-
-* **Linux/macOS:**
 ```bash
-OPERADOR_USUARIO=meu_usuario OPERADOR_SENHA=minha_senha uvicorn main:app --reload
+OPERADOR_USUARIO=meu_usuario OPERADOR_SENHA=minha_senha uvicorn main:app
 ```
 
-Exemplo de uso via `curl` (ou diretamente pelo botão **Authorize** no Swagger UI em `/docs`):
+Exemplo de uso:
 
-* **Windows (CMD):**
-```cmd
-curl -X POST [http://127.0.0.1:8000/operador/login](http://127.0.0.1:8000/operador/login) -H "Content-Type: application/json" -d "{\"usuario\":\"operador\",\"senha\":\"operador123\"}"
-
-curl [http://127.0.0.1:8000/operador/estoque](http://127.0.0.1:8000/operador/estoque) -H "Authorization: Bearer <token>"
-```
-
-* **Linux/macOS:**
 ```bash
-curl -X POST [http://127.0.0.1:8000/operador/login](http://127.0.0.1:8000/operador/login) \
+curl -X POST http://127.0.0.1:8000/operador/login \
   -H "Content-Type: application/json" \
   -d '{"usuario":"operador","senha":"operador123"}'
 
-curl [http://127.0.0.1:8000/operador/estoque](http://127.0.0.1:8000/operador/estoque) -H "Authorization: Bearer <token>"
+curl http://127.0.0.1:8000/operador/estoque -H "Authorization: Bearer <token>"
 ```
 
 ### Cardápio (IDs)
@@ -164,13 +151,13 @@ curl [http://127.0.0.1:8000/operador/estoque](http://127.0.0.1:8000/operador/est
 * **Padrão Repository (`repositorio.py`):** a classe `MaquinaRepositorio` persiste e reconstrói estado, saldo, reservatórios e histórico de pedidos em SQLite (`estado_maquina` e `pedidos`), garantindo sobrevivência entre reinicializações da API.
 * **Controle de Tempo sem Bloqueio (RN04):** o término do preparo é calculado via timestamp (`previsao_termino`) e verificado sob demanda em `atualizar_status()`, evitando o uso de `time.sleep()` na thread do servidor.
 * **Exceção Customizada de Domínio (`ErroMaquina`):** separa violações de estado de exceções inesperadas do servidor, permitindo mapeamento explícito via exception handlers no FastAPI.
-* **Recorte de Escopo:** a autenticação do operador (RN11), a consulta de estoque com alertas de nível baixo, a manutenção, a limpeza obrigatória a cada 30 preparos (RN07/RN08) e o reabastecimento estrito (RN09) já estão expostos na camada HTTP. Ainda **não** estão expostos por rota: alteração de preço (RN10) e relatório de vendas (RN12).
+* **Recorte de Escopo:** a autenticação do operador (RN11), a consulta de estoque com alertas de nível baixo, a manutenção, a limpeza obrigatória a cada 30 preparos (RN07/RN08) e o reabastecimento estrito (RN09) já estão expostos na camada HTTP. A alteração de preço (RN10) e o relatório de vendas (RN12) também estão expostos. Os preços alterados são persistidos na tabela `precos`. Um banco `maquina_cafe.db` criado por versão anterior precisa ser apagado, pois a tabela `pedidos` ganhou a coluna `criado_em`.
 
 ## Métricas de Qualidade
 
-* **Testes Automatizados:** 37/37 aprovados (19 unitários em `test_maquina.py` e 18 de integração em `test_api.py`).
-* **Cobertura de Código (`pytest-cov`):** **96%** global (meta mínima: 75%): `repositorio.py`: 100%, `main.py`: 99%, `maquina.py`: 93%.
-* **Análise Estática (`pylint`):** **9,89/10** nos módulos `maquina.py`, `repositorio.py` e `main.py`, sem erros, sem alertas e sem violações de convenção. Restam 4 avisos de refatoração (`too-many-instance-attributes` em `maquina.py` e `repositorio.py`, e `too-few-public-methods` em `repositorio.py`), registrados como code smells conhecidos.
+* **Testes Automatizados:** 54/54 aprovados (19 unitários em `test_maquina.py`, 18 de integração em `test_api.py` e 17 em `test_operador.py`).
+* **Cobertura de Código (`pytest-cov`):** **97%** global (meta mínima: 75%): `repositorio.py`: 100%, `main.py`: 99%, `maquina.py`: 93%.
+* **Análise Estática (`pylint`):** **9,95/10** nos módulos `maquina.py`, `repositorio.py` e `main.py`, sem erros, sem alertas e sem violações de convenção. Restam 2 avisos de refatoração (`too-many-instance-attributes` em `maquina.py` e `repositorio.py`), registrados como code smells conhecidos.
 
 ## Integrantes
 

@@ -1,7 +1,8 @@
 """Camada de API REST (FastAPI) para controle da máquina de café."""
 import os
 import secrets
-from datetime import datetime
+from datetime import date, datetime
+from typing import Optional
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -35,6 +36,12 @@ class ReabastecerRequest(BaseModel):
     quantidade: int
 
 
+class PrecoRequest(BaseModel):
+    """Payload de entrada para alteração de preço pelo operador."""
+
+    preco: float
+
+
 class NaoAutorizado(Exception):
     """Token do operador ausente ou inválido (RN11)."""
 
@@ -44,7 +51,7 @@ bearer = HTTPBearer(auto_error=False)
 
 
 def exige_operador(
-    credenciais: HTTPAuthorizationCredentials | None = Depends(bearer),
+    credenciais: Optional[HTTPAuthorizationCredentials] = Depends(bearer),
 ):
     """Dependência que bloqueia rotas de operador sem token válido."""
     if credenciais is None or credenciais.credentials not in TOKENS_OPERADOR:
@@ -129,7 +136,7 @@ def listar_produtos():
             produtos.append({
                 "id": prod_id,
                 "nome": nome,
-                "preco": CARDAPIO[nome]["preco"],
+                "preco": maquina.precos[nome],
                 "tempo_preparo": CARDAPIO[nome]["tempo"],
                 "disponivel": maquina.produto_disponivel(nome),
             })
@@ -271,3 +278,20 @@ def reabastecer(req: ReabastecerRequest):
         "atual": maquina.estoque[req.item],
         "capacidade": maquina.capacidade_maxima[req.item],
     }
+
+
+@app.put("/operador/produtos/{produto_id}/preco", dependencies=[Depends(exige_operador)])
+def alterar_preco(produto_id: int, req: PrecoRequest):
+    """Altera o preço de uma bebida do cardápio (RN10)."""
+    bebida = MAPA_PRODUTOS.get(produto_id)
+    if not bebida:
+        raise ValueError("Bebida inexistente.")
+    maquina.alterar_preco(bebida, req.preco)
+    repositorio.salvar(maquina)
+    return {"id": produto_id, "nome": bebida, "preco": maquina.precos[bebida]}
+
+
+@app.get("/operador/relatorio", dependencies=[Depends(exige_operador)])
+def relatorio_vendas(inicio: Optional[date] = None, fim: Optional[date] = None):
+    """Vendas e faturamento por período, datas no formato AAAA-MM-DD (RN12)."""
+    return {"inicio": inicio, "fim": fim, **maquina.relatorio_vendas(inicio, fim)}
